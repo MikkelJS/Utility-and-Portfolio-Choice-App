@@ -1,4 +1,5 @@
 import numpy as np
+from src.utility import crra_utility, cara_utility, quad_utility, absolute_risk_aversion
 
 def validate_gamble(outcomes, probabilities):
     outcomes = np.asarray(outcomes, dtype=float)
@@ -23,3 +24,93 @@ def expected_utility(outcomes, probabilities, utility_function, param):
     outcomes, probabilities = validate_gamble(outcomes, probabilities)
     utilities = utility_function(outcomes, param)  # u(x_i) for every outcome
     return np.sum(probabilities * utilities)
+
+# Certainty Equivalent and Risk premium
+def inverse_utility(utility, utility_function, param):
+    """Finds the wealth level that gives a certain utility level, i.e. solves u(W) = utility for W.
+    Parameters:
+        utility (float or np.ndarray): The utility level(s) to invert.
+        utility_function (callable): The utility function used (crra_utility, cara_utility or quad_utility).
+        param (float): The utility parameter (gamma for CRRA, a for CARA, b for quadratic).
+    Returns:
+        float or np.ndarray: The wealth level(s) W with u(W) = utility.
+    Raises:
+        ValueError: If the utility function is not recognized.
+    """
+    utility = np.asarray(utility, dtype=float)
+    if utility_function is crra_utility:
+        if np.isclose(param, 1):
+            return np.exp(utility)                                   # inverse of ln(W)
+        return (utility * (1 - param) + 1) ** (1 / (1 - param))       # inverse of (W^(1-g) - 1)/(1-g)
+    elif utility_function is cara_utility:
+        return -np.log(-utility) / param                             # inverse of -exp(-aW)
+    elif utility_function is quad_utility:
+        return (1 - np.sqrt(1 - 4 * param * utility)) / (2 * param)  # root of bW^2 - W + u = 0 below the bliss point
+    else:
+        raise ValueError("No recognized utility function")
+
+
+def certainty_equivalent(outcomes, probabilities, utility_function, param):
+    """Calculates the certainty equivalent CE of a gamble, defined by u(CE) = E[u(x)].
+    Parameters:
+        outcomes (list or np.ndarray): The possible wealth outcomes of the gamble.
+        probabilities (list or np.ndarray): The probability of each outcome (must sum to 1).
+        utility_function (callable): The utility function to use (crra_utility, cara_utility or quad_utility).
+        param (float): The utility parameter (gamma for CRRA, a for CARA, b for quadratic).
+    Returns:
+        float: The certainty equivalent of the gamble.
+    Raises:
+        ValueError: If the gamble or an outcome is invalid for the utility function.
+    """
+    eu = expected_utility(outcomes, probabilities, utility_function, param)
+    return float(inverse_utility(eu, utility_function, param))
+
+
+def variance(outcomes, probabilities):
+    """Calculates the variance Var(x) = E[(x - E[x])^2] of a gamble.
+    Parameters:
+        outcomes (list or np.ndarray): The possible wealth outcomes of the gamble.
+        probabilities (list or np.ndarray): The probability of each outcome (must sum to 1).
+    Returns:
+        float: The variance of the gamble.
+    Raises:
+        ValueError: If the gamble is invalid.
+    """
+    outcomes, probabilities = validate_gamble(outcomes, probabilities)
+    mean = np.sum(probabilities * outcomes)
+    return np.sum(probabilities * (outcomes - mean) ** 2)
+
+
+def risk_premium(outcomes, probabilities, utility_function, param):
+    """Calculates the exact risk premium E[x] - CE of a gamble.
+    Parameters:
+        outcomes (list or np.ndarray): The possible wealth outcomes of the gamble.
+        probabilities (list or np.ndarray): The probability of each outcome (must sum to 1).
+        utility_function (callable): The utility function to use (crra_utility, cara_utility or quad_utility).
+        param (float): The utility parameter (gamma for CRRA, a for CARA, b for quadratic).
+    Returns:
+        float: The amount the investor would give up to avoid the risk.
+    Raises:
+        ValueError: If the gamble or an outcome is invalid for the utility function.
+    """
+    ev = expected_value(outcomes, probabilities)
+    ce = certainty_equivalent(outcomes, probabilities, utility_function, param)
+    return ev - ce
+
+
+def arrow_pratt_risk_premium(outcomes, probabilities, utility_function, param):
+    """Approximates the risk premium with Arrow-Pratt: RP ≈ 0.5 * ARA(E[x]) * Var(x).
+    Parameters:
+        outcomes (list or np.ndarray): The possible wealth outcomes of the gamble.
+        probabilities (list or np.ndarray): The probability of each outcome (must sum to 1).
+        utility_function (callable): The utility function to use (crra_utility, cara_utility or quad_utility).
+        param (float): The utility parameter (gamma for CRRA, a for CARA, b for quadratic).
+    Returns:
+        float: The approximate risk premium.
+    Raises:
+        ValueError: If the gamble is invalid, or E[x] is invalid for the utility function.
+    """
+    ev = expected_value(outcomes, probabilities)
+    var = variance(outcomes, probabilities)
+    ara = absolute_risk_aversion(ev, utility_function, param)
+    return float(0.5 * ara * var)
