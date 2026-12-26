@@ -1,5 +1,5 @@
 import numpy as np
-import matplotlib.pyplot as plt  # type: ignore[reportMissingModuleSource]
+import matplotlib.pyplot as plt
 import streamlit as st
 
 from src.utility import crra_utility, cara_utility, quad_utility
@@ -9,6 +9,12 @@ from src.gamble import (
     certainty_equivalent,
     risk_premium,
     arrow_pratt_risk_premium,
+)
+from src.portfolio import (
+    portfolio_expected_utility,
+    optimal_alpha,
+    mean_variance_alpha,
+    alpha_vs_parameter,
 )
 
 
@@ -57,6 +63,53 @@ def plot_gamble(outcomes, probabilities, utility_function, param):
     fig.tight_layout()
     return fig
 
+def plot_expected_utility_vs_alpha(wealth, returns, probabilities, risk_free, utility_function, param,
+                                   bounds, best_alpha):
+    """Draws E[u(W1)] against the risky share alpha and marks the optimum. Returns a matplotlib figure."""
+    alphas = np.linspace(bounds[0], bounds[1], 200)
+    values = []
+    for a in alphas:
+        try:
+            values.append(portfolio_expected_utility(a, wealth, returns, probabilities,
+                                                     risk_free, utility_function, param))
+        except ValueError:
+            values.append(np.nan)  # infeasible alpha (e.g. wealth <= 0): leave a gap in the line
+    values = np.array(values)
+    best_value = portfolio_expected_utility(best_alpha, wealth, returns, probabilities,
+                                            risk_free, utility_function, param)
+
+    fig, ax = plt.subplots(figsize=(6, 4))
+    ax.plot(alphas, values, linewidth=2)
+    ax.scatter([best_alpha], [best_value], color="tab:red", zorder=3, label=f"Optimum α* = {best_alpha:.3f}")
+    ax.axvline(best_alpha, color="tab:red", linestyle=":", linewidth=1)
+    # Zoom on the feasible part near the top, so the curvature is visible
+    finite = values[np.isfinite(values)]
+    spread = max(finite.max() - np.percentile(finite, 10), 1e-9)
+    ax.set_ylim(finite.max() - 1.1 * spread, finite.max() + 0.1 * spread)
+    ax.set_xlabel("Share in risky asset α")
+    ax.set_ylabel("Expected utility E[u(W₁)]")
+    ax.legend(loc="lower center", fontsize=8)
+    ax.grid(alpha=0.3)
+    fig.tight_layout()
+    return fig
+
+
+def plot_alpha_vs_parameter(params, numerical, approx, current_param, current_alpha, param_label):
+    """Draws the numerical and mean-variance alpha* against the utility parameter. Returns a matplotlib figure."""
+    fig, ax = plt.subplots(figsize=(6, 4))
+    ax.plot(params, numerical, linewidth=2, label="Numerical α*")
+    ax.plot(params, approx, linestyle="--", linewidth=2, label="Mean-variance approximation")
+    ax.scatter([current_param], [current_alpha], color="tab:red", zorder=3, label="Your investor")
+    upper = max(np.nanmax(numerical), 1.0)
+    ax.set_ylim(min(0, np.nanmin(numerical)) - 0.05, upper * 1.3)
+    ax.set_xlabel(param_label)
+    ax.set_ylabel("Optimal share α*")
+    ax.legend(fontsize=8)
+    ax.grid(alpha=0.3)
+    fig.tight_layout()
+    return fig
+
+
 st.set_page_config(page_title="Utility and Portfolio Choice", layout="wide")
 
 st.title("Utility and Portfolio Choice")
@@ -78,13 +131,14 @@ UTILITY_FUNCTIONS = {
 }
 utility_function = UTILITY_FUNCTIONS[utility_name]
 
-# Each utility type has its own parameter, with its own sensible range
-if utility_name == "CRRA":
-    param = st.sidebar.slider("Relative risk aversion γ", 0.1, 10.0, 2.0, step=0.1)
-elif utility_name == "CARA":
-    param = st.sidebar.slider("Absolute risk aversion a", 0.1, 10.0, 2.0, step=0.1)
-else:
-    param = st.sidebar.slider("Quadratic parameter b", 0.01, 0.2, 0.05, step=0.01)
+# Each utility type has its own parameter, with its own label and sensible range (min, max, default, step)
+PARAMETERS = {
+    "CRRA": ("Relative risk aversion γ", 0.1, 10.0, 2.0, 0.1),
+    "CARA": ("Absolute risk aversion a", 0.1, 10.0, 2.0, 0.1),
+    "Quadratic": ("Quadratic parameter b", 0.01, 0.2, 0.05, 0.01),
+}
+param_label, param_min, param_max, param_default, param_step = PARAMETERS[utility_name]
+param = st.sidebar.slider(param_label, param_min, param_max, param_default, step=param_step)
 
 wealth = st.sidebar.number_input("Initial wealth W₀", min_value=0.1, value=1.0, step=0.1)
 
@@ -132,7 +186,59 @@ with tab_gamble:
 
 with tab_portfolio:
     st.subheader("Portfolio choice")
-    st.info("Task 22: inputs for the risky asset, the optimal α* and the E[u] vs α curve.")
+    st.write(
+        "The investor splits wealth W₀ between a risk-free asset and a risky asset, "
+        "putting a share **α** in the risky one. Which α maximises expected utility?"
+    )
+
+    col_mu, col_sigma, col_rf = st.columns(3)
+    with col_mu:
+        mu = st.number_input("Expected return of risky asset (%)", value=5.0, step=0.5) / 100
+    with col_sigma:
+        sigma = st.number_input("Volatility of risky asset (%)", min_value=1.0, value=20.0, step=1.0) / 100
+    with col_rf:
+        rf = st.number_input("Risk-free rate (%)", value=2.0, step=0.5) / 100
+
+    allow_leverage = st.checkbox("Allow short selling and leverage (α between −2 and 3)")
+    bounds = (-2.0, 3.0) if allow_leverage else (0.0, 1.0)
+
+    # Two equally likely states with the chosen mean and volatility: R = 1 + μ ± σ (gross returns)
+    returns = [1 + mu + sigma, 1 + mu - sigma]
+    probabilities = [0.5, 0.5]
+    risk_free = 1 + rf
+    st.caption(
+        f"Model: the risky asset returns {returns[0] - 1:+.1%} or {returns[1] - 1:+.1%} with equal probability. "
+        "That matches the expected return and volatility you chose."
+    )
+
+    try:
+        best_alpha = optimal_alpha(wealth, returns, probabilities, risk_free, utility_function, param, bounds)
+        mv_alpha = mean_variance_alpha(wealth, returns, probabilities, risk_free, utility_function, param)
+
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Optimal share α*", f"{best_alpha:.3f}")
+        m2.metric("Mean-variance approx.", f"{mv_alpha:.3f}")
+        m3.metric("Amount in risky asset α*·W₀", f"{best_alpha * wealth:.3f}")
+
+        plot_left, plot_right = st.columns(2)
+        with plot_left:
+            st.markdown("**Expected utility for each α**")
+            st.pyplot(plot_expected_utility_vs_alpha(wealth, returns, probabilities, risk_free,
+                                                     utility_function, param, bounds, best_alpha))
+        with plot_right:
+            st.markdown(f"**Optimal α* across {param_label.lower()}**")
+            params = np.linspace(param_min, param_max, 30)
+            numerical, approx = alpha_vs_parameter(params, wealth, returns, probabilities, risk_free,
+                                                   utility_function, bounds)
+            st.pyplot(plot_alpha_vs_parameter(params, numerical, approx, param, best_alpha, param_label))
+
+        st.caption(
+            "The mean-variance rule α* ≈ (E[R] − Rf) / (RRA · σ²) uses only the mean and variance. "
+            "It is close to the numerical optimum when positions are small, and it ignores the bounds on α. "
+            "Try CARA and change W₀: the share α* falls, but the amount α*·W₀ stays the same."
+        )
+    except ValueError as e:
+        st.error(f"These inputs aren't valid for {utility_name} utility: {e}")
 
 with tab_compare:
     st.subheader("Compare risk aversion")
