@@ -117,3 +117,12 @@ def test_cara_certainty_equivalent_shifts_with_wealth():
     ce_small = certainty_equivalent([9, 11], PROBS, cara_utility, 0.4)
     ce_large = certainty_equivalent([1999, 2001], PROBS, cara_utility, 0.4)
     assert ce_large - 1990 == pytest.approx(ce_small)
+
+
+@pytest.mark.parametrize("gamma", [2, 6, 10])
+def test_crra_certainty_equivalent_scales_with_wealth(gamma):
+    # CRRA: multiplying every outcome by a constant multiplies the CE by the same constant,
+    # even at wealth levels where W^(1 - gamma) is lost to rounding
+    ce_small = certainty_equivalent([0.5, 1.5], PROBS, crra_utility, gamma)
+    ce_large = certainty_equivalent([5_000, 15_000], PROBS, crra_utility, gamma)
+    assert ce_large / 10_000 == pytest.approx(ce_small)

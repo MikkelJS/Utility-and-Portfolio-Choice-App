@@ -227,3 +227,6 @@ scratch.py
 scratch.py
 scratch*.py
 alpha_vs_gamma.png
+
+# macOS
+.DS_Store

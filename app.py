@@ -55,7 +55,6 @@ FORMULAS = {
 # Heavy calculations that depend only on the inputs of a single tab are cached with st.cache_data.
 
 
-
 @st.cache_data(show_spinner=False)
 def cached_alpha_vs_parameter(
     utility_name, params, wealth, returns, probabilities, risk_free, bounds
@@ -318,9 +317,7 @@ except ValueError as e:
     st.sidebar.error(str(e))
 
 # --- Tabs  -----------------------------------------------------------------
-tab_gamble, tab_portfolio = st.tabs(
-    ["Utility and gamble", "Portfolio choice"]
-)
+tab_gamble, tab_portfolio = st.tabs(["Utility and gamble", "Portfolio choice"])
 
 with tab_gamble:
     st.subheader("Utility and gamble")
@@ -462,7 +459,7 @@ with tab_portfolio:
                 )
             )
         with plot_right:
-            st.markdown(f"**Optimal α* across {param_label.lower()}**")
+            st.markdown(f"**Optimal α\\* across {param_label.lower()}**")
             params = np.linspace(param_min, param_max, 30)
             numerical, approx = cached_alpha_vs_parameter(
                 utility_name,
@@ -501,4 +498,3 @@ with tab_portfolio:
             "For CRRA, $R(W_0) = \\gamma$ for every $W_0$, so the *share* $\\alpha^*$ doesn't depend on wealth. "
             "For CARA, $R(W_0) = aW_0$, so the *amount* $\\alpha^* W_0$ doesn't depend on wealth."
         )
-

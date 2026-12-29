@@ -111,6 +111,16 @@ def certainty_equivalent(outcomes, probabilities, utility_function, param):
             / param
         )
 
+    if utility_function is crra_utility:
+        # W^(1-gamma) vanishes next to the -1 in the utility function when W is large and gamma > 1.
+        # CRRA is scale invariant, so we measure outcomes relative to E[x] and scale the CE back:
+        # CE(x) = E[x] * CE(x / E[x])   (mathematically identical, numerically safe)
+        outcomes, probabilities = validate_gamble(outcomes, probabilities)
+        utility_function(outcomes, param)  # run the usual input checks
+        scale = expected_value(outcomes, probabilities)
+        eu = expected_utility(outcomes / scale, probabilities, utility_function, param)
+        return float(scale * inverse_utility(eu, utility_function, param))
+
     eu = expected_utility(outcomes, probabilities, utility_function, param)
     return float(inverse_utility(eu, utility_function, param))
 

@@ -2,7 +2,7 @@ import numpy as np
 from scipy.optimize import minimize_scalar
 
 from src.gamble import expected_utility, expected_value, validate_gamble, variance
-from src.utility import cara_utility, relative_risk_aversion
+from src.utility import cara_utility, crra_utility, relative_risk_aversion
 
 
 def portfolio_wealth(alpha, wealth, returns, risk_free):
@@ -28,7 +28,8 @@ def portfolio_expected_utility(
 ):
     """Calculates the expected utility E[u(W1)] of investing a share alpha in the risky asset.
     For CARA, the result is rescaled by the positive constant exp(a * W0 * Rf) to avoid numerical underflow
-    when a * W0 is large. A positive rescaling doesn't change which alpha is best.
+    when a * W0 is large. For CRRA, wealth is measured relative to W0, because W1^(1 - gamma) is lost to
+    rounding when W0 is large. Neither changes which alpha is best.
     Parameters:
         alpha (float): Share of wealth invested in the risky asset.
         wealth (float): Initial wealth W0 (must be positive).
@@ -38,7 +39,7 @@ def portfolio_expected_utility(
         utility_function (callable): The utility function to use (crra_utility, cara_utility or quad_utility).
         param (float): The utility parameter (gamma for CRRA, a for CARA, b for quadratic).
     Returns:
-        float: Expected utility of end-of-period wealth (rescaled for CARA, see above).
+        float: Expected utility of end-of-period wealth (normalised for CARA and CRRA, see above).
     Raises:
         ValueError: If the inputs are invalid, or if end-of-period wealth is invalid for the utility function.
     """
@@ -48,6 +49,8 @@ def portfolio_expected_utility(
         cara_utility(outcomes, param)  # run the usual input checks
         # -exp(-a*W1) = exp(-a*W0*Rf) * (-exp(-a*(W1 - W0*Rf))): drop the constant first factor
         return np.sum(probabilities * -np.exp(-param * (outcomes - wealth * risk_free)))
+    if utility_function is crra_utility:
+        outcomes = outcomes / wealth  # W1 / W0: a positive affine change of utility
     return expected_utility(outcomes, probabilities, utility_function, param)
 
 
