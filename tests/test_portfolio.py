@@ -1,12 +1,13 @@
 import numpy as np
 import pytest
-from src.utility import crra_utility, cara_utility
+
 from src.portfolio import (
-    portfolio_wealth,
-    portfolio_expected_utility,
-    optimal_alpha,
     mean_variance_alpha,
+    optimal_alpha,
+    portfolio_expected_utility,
+    portfolio_wealth,
 )
+from src.utility import cara_utility, crra_utility
 
 RETURNS = [1.25, 0.85]
 PROBS = [0.5, 0.5]
@@ -26,16 +27,22 @@ def test_optimum_beats_neighbours():
     best = optimal_alpha(1, RETURNS, PROBS, RF, crra_utility, 2)
     eu_best = portfolio_expected_utility(best, 1, RETURNS, PROBS, RF, crra_utility, 2)
     for a in [best - 0.05, best + 0.05]:
-        assert eu_best >= portfolio_expected_utility(a, 1, RETURNS, PROBS, RF, crra_utility, 2)
+        assert eu_best >= portfolio_expected_utility(
+            a, 1, RETURNS, PROBS, RF, crra_utility, 2
+        )
 
 
 def test_no_risk_premium_means_no_risky_investment():
     # E[R] = 1.02 = Rf
-    assert optimal_alpha(1, [1.22, 0.82], PROBS, RF, crra_utility, 2, bounds=(-1, 1)) == pytest.approx(0, abs=1e-4)
+    assert optimal_alpha(
+        1, [1.22, 0.82], PROBS, RF, crra_utility, 2, bounds=(-1, 1)
+    ) == pytest.approx(0, abs=1e-4)
 
 
 def test_alpha_falls_with_risk_aversion():
-    alphas = [optimal_alpha(1, RETURNS, PROBS, RF, crra_utility, g) for g in [1, 2, 5, 10]]
+    alphas = [
+        optimal_alpha(1, RETURNS, PROBS, RF, crra_utility, g) for g in [1, 2, 5, 10]
+    ]
     assert np.all(np.diff(alphas) < 0)
 
 
@@ -53,7 +60,9 @@ def test_cara_amount_independent_of_wealth():
 
 def test_mean_variance_formula_crra():
     # (1.05 - 1.02) / (2 * 0.04) = 0.375
-    assert mean_variance_alpha(1, RETURNS, PROBS, RF, crra_utility, 2) == pytest.approx(0.375)
+    assert mean_variance_alpha(1, RETURNS, PROBS, RF, crra_utility, 2) == pytest.approx(
+        0.375
+    )
 
 
 def test_mean_variance_close_to_numerical():
@@ -70,6 +79,10 @@ def test_infeasible_bounds_raise():
 
 def test_cara_amount_correct_at_large_wealth():
     # a * W0 = 800 would underflow without the rescaling in portfolio_expected_utility
-    amount_small = optimal_alpha(10, RETURNS, PROBS, RF, cara_utility, 0.4, bounds=(0, 1)) * 10
-    amount_large = optimal_alpha(2000, RETURNS, PROBS, RF, cara_utility, 0.4, bounds=(0, 1)) * 2000
+    amount_small = (
+        optimal_alpha(10, RETURNS, PROBS, RF, cara_utility, 0.4, bounds=(0, 1)) * 10
+    )
+    amount_large = (
+        optimal_alpha(2000, RETURNS, PROBS, RF, cara_utility, 0.4, bounds=(0, 1)) * 2000
+    )
     assert amount_large == pytest.approx(amount_small, rel=1e-3)

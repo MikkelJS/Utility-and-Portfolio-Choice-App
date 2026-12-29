@@ -1,21 +1,23 @@
 import numpy as np
 import pytest
-from src.utility import crra_utility, cara_utility, quad_utility
+
 from src.gamble import (
-    validate_gamble,
-    expected_value,
-    expected_utility,
-    certainty_equivalent,
-    variance,
-    risk_premium,
     arrow_pratt_risk_premium,
+    certainty_equivalent,
+    expected_utility,
+    expected_value,
+    risk_premium,
+    validate_gamble,
+    variance,
 )
+from src.utility import cara_utility, crra_utility, quad_utility
 
 OUTCOMES = [1, 3]
 PROBS = [0.5, 0.5]
 
 
 # --- Basic statistics -------------------------------------------------------
+
 
 def test_expected_value_fifty_fifty():
     assert expected_value(OUTCOMES, PROBS) == pytest.approx(2.0)
@@ -26,35 +28,48 @@ def test_variance_fifty_fifty():
 
 
 def test_expected_utility_log():
-    assert expected_utility(OUTCOMES, PROBS, crra_utility, 1) == pytest.approx(0.5 * np.log(3))
+    assert expected_utility(OUTCOMES, PROBS, crra_utility, 1) == pytest.approx(
+        0.5 * np.log(3)
+    )
 
 
 # --- Certainty equivalent and risk premium ----------------------------------
 
+
 def test_certainty_equivalent_log_is_sqrt_3():
-    assert certainty_equivalent(OUTCOMES, PROBS, crra_utility, 1) == pytest.approx(np.sqrt(3))
+    assert certainty_equivalent(OUTCOMES, PROBS, crra_utility, 1) == pytest.approx(
+        np.sqrt(3)
+    )
 
 
 def test_certainty_equivalent_solves_definition():
     # u(CE) must equal E[u(x)] for every utility type
     for u, param in [(crra_utility, 2), (cara_utility, 2), (quad_utility, 0.1)]:
         ce = certainty_equivalent(OUTCOMES, PROBS, u, param)
-        assert u(ce, param) == pytest.approx(expected_utility(OUTCOMES, PROBS, u, param))
+        assert u(ce, param) == pytest.approx(
+            expected_utility(OUTCOMES, PROBS, u, param)
+        )
 
 
 def test_certainty_equivalent_below_expected_value():
     # Jensen's inequality: a risk-averse investor values the gamble below E[x]
     for u, param in [(crra_utility, 2), (cara_utility, 2), (quad_utility, 0.1)]:
-        assert certainty_equivalent(OUTCOMES, PROBS, u, param) < expected_value(OUTCOMES, PROBS)
+        assert certainty_equivalent(OUTCOMES, PROBS, u, param) < expected_value(
+            OUTCOMES, PROBS
+        )
 
 
 def test_certainty_equivalent_falls_with_risk_aversion():
-    ces = [certainty_equivalent(OUTCOMES, PROBS, crra_utility, g) for g in [0.5, 1, 2, 5]]
+    ces = [
+        certainty_equivalent(OUTCOMES, PROBS, crra_utility, g) for g in [0.5, 1, 2, 5]
+    ]
     assert np.all(np.diff(ces) < 0)
 
 
 def test_risk_premium_vanishes_as_gamma_goes_to_zero():
-    assert risk_premium(OUTCOMES, PROBS, crra_utility, 0.001) == pytest.approx(0, abs=1e-3)
+    assert risk_premium(OUTCOMES, PROBS, crra_utility, 0.001) == pytest.approx(
+        0, abs=1e-3
+    )
 
 
 def test_risk_premium_zero_for_sure_outcome():
@@ -69,6 +84,7 @@ def test_arrow_pratt_close_for_small_gamble():
 
 
 # --- Errors -----------------------------------------------------------------
+
 
 def test_probabilities_must_sum_to_one():
     with pytest.raises(ValueError):
@@ -91,7 +107,7 @@ def test_empty_gamble_rejected():
 
 
 def test_floating_point_probabilities_accepted():
-    outcomes, probs = validate_gamble([1, 2, 3], [0.1, 0.2, 0.7])
+    outcomes, _ = validate_gamble([1, 2, 3], [0.1, 0.2, 0.7])
     assert len(outcomes) == 3
 
 

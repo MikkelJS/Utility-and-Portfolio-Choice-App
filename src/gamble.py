@@ -1,41 +1,87 @@
 import numpy as np
-from src.utility import crra_utility, cara_utility, quad_utility, absolute_risk_aversion
+
+from src.utility import absolute_risk_aversion, cara_utility, crra_utility, quad_utility
+
 
 def validate_gamble(outcomes, probabilities):
+    """Validates the inputs for a gamble.
+    Parameters:
+        outcomes (list or np.ndarray): The possible wealth outcomes of the gamble.
+        probabilities (list or np.ndarray): The probability of each outcome (must sum to 1).
+    Returns:
+        tuple: A tuple containing the validated outcomes and probabilities as np.ndarrays.
+    Raises:
+        ValueError: If the gamble is invalid (e.g., empty, mismatched lengths, negative probabilities, or probabilities not summing to 1).
+    """
     outcomes = np.asarray(outcomes, dtype=float)
     probabilities = np.asarray(probabilities, dtype=float)
-    if len(outcomes) == 0: 
+    if len(outcomes) == 0:
         raise ValueError("Gamble must have at least one outcome")
     if len(outcomes) != len(probabilities):
         raise ValueError("Outcomes and probabilities must have same number of elements")
     if np.any(probabilities < 0):
         raise ValueError("Probabilities must be non-negative")
-    if  not np.isclose(np.sum(probabilities), 1):
+    if not np.isclose(np.sum(probabilities), 1):
         raise ValueError("Probabilities must sum to 1")
     return outcomes, probabilities
 
 
 def expected_value(outcomes, probabilities):
+    """Calculates the expected value E[x] of a gamble.
+    Parameters:
+        outcomes (list or np.ndarray): The possible wealth outcomes of the gamble.
+        probabilities (list or np.ndarray): The probability of each outcome (must sum to 1).
+    Returns:
+        float: The expected value of the gamble.
+    Raises:
+        ValueError: If the gamble is invalid.
+    """
     outcomes, probabilities = validate_gamble(outcomes, probabilities)
     return np.sum(outcomes * probabilities)
 
 
 def expected_utility(outcomes, probabilities, utility_function, param):
+    """Calculates the expected utility E[u(x)] of a gamble.
+    Parameters:
+        outcomes (list or np.ndarray): The possible wealth outcomes of the gamble.
+        probabilities (list or np.ndarray): The probability of each outcome (must sum to 1).
+        utility_function (callable): The utility function to use (crra_utility, cara_utility, or quad_utility).
+        param (float): The utility parameter (gamma for CRRA, a for CARA, b for quadratic).
+    Returns:
+        float: The expected utility of the gamble.
+    Raises:
+        ValueError: If the gamble or an outcome is invalid for the utility function.
+    """
     outcomes, probabilities = validate_gamble(outcomes, probabilities)
     utilities = utility_function(outcomes, param)  # u(x_i) for every outcome
     return np.sum(probabilities * utilities)
 
+
 # Certainty Equivalent and Risk premium
 def inverse_utility(utility, utility_function, param):
+    """Calculates the inverse of a utility function, returning the wealth level corresponding to a given utility value.
+    Parameters:
+        utility (float or np.ndarray): The utility value(s) for which to find the corresponding wealth level(s).
+        utility_function (callable): The utility function to use (crra_utility, cara_utility, or quad_utility).
+        param (float): The utility parameter (gamma for CRRA, a for CARA, b for quadratic).
+    Returns:
+        float or np.ndarray: The wealth level(s) corresponding to the given utility value(s).
+    Raises:
+        ValueError: If the utility value is invalid for the utility function.
+    """
     utility = np.asarray(utility, dtype=float)
     if utility_function is crra_utility:
         if np.isclose(param, 1):
-            return np.exp(utility)                                   # inverse of ln(W)
-        return (utility * (1 - param) + 1) ** (1 / (1 - param))       # inverse of (W^(1-g) - 1)/(1-g)
+            return np.exp(utility)  # inverse of ln(W)
+        return (utility * (1 - param) + 1) ** (
+            1 / (1 - param)
+        )  # inverse of (W^(1-g) - 1)/(1-g)
     elif utility_function is cara_utility:
-        return -np.log(-utility) / param                             # inverse of -exp(-aW)
+        return -np.log(-utility) / param  # inverse of -exp(-aW)
     elif utility_function is quad_utility:
-        return (1 - np.sqrt(1 - 4 * param * utility)) / (2 * param)  # root of bW^2 - W + u = 0 below the bliss point
+        return (1 - np.sqrt(1 - 4 * param * utility)) / (
+            2 * param
+        )  # root of bW^2 - W + u = 0 below the bliss point
     else:
         raise ValueError("No recognized utility function")
 
@@ -59,7 +105,11 @@ def certainty_equivalent(outcomes, probabilities, utility_function, param):
         outcomes, probabilities = validate_gamble(outcomes, probabilities)
         utility_function(outcomes, param)  # run the usual input checks
         shift = outcomes.min()
-        return float(shift - np.log(np.sum(probabilities * np.exp(-param * (outcomes - shift)))) / param)
+        return float(
+            shift
+            - np.log(np.sum(probabilities * np.exp(-param * (outcomes - shift))))
+            / param
+        )
 
     eu = expected_utility(outcomes, probabilities, utility_function, param)
     return float(inverse_utility(eu, utility_function, param))

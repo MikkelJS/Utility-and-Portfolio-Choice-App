@@ -222,3 +222,8 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 scratch.py
+
+# Local scratch files (not part of the project)
+scratch.py
+scratch*.py
+alpha_vs_gamma.png

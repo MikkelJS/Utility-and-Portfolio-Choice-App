@@ -1,8 +1,8 @@
 import numpy as np
 from scipy.optimize import minimize_scalar
 
-from src.gamble import validate_gamble, expected_value, variance, expected_utility
-from src.utility import relative_risk_aversion, cara_utility
+from src.gamble import expected_utility, expected_value, validate_gamble, variance
+from src.utility import cara_utility, relative_risk_aversion
 
 
 def portfolio_wealth(alpha, wealth, returns, risk_free):
@@ -23,7 +23,9 @@ def portfolio_wealth(alpha, wealth, returns, risk_free):
     return wealth * (risk_free + alpha * (returns - risk_free))
 
 
-def portfolio_expected_utility(alpha, wealth, returns, probabilities, risk_free, utility_function, param):
+def portfolio_expected_utility(
+    alpha, wealth, returns, probabilities, risk_free, utility_function, param
+):
     """Calculates the expected utility E[u(W1)] of investing a share alpha in the risky asset.
     For CARA, the result is rescaled by the positive constant exp(a * W0 * Rf) to avoid numerical underflow
     when a * W0 is large. A positive rescaling doesn't change which alpha is best.
@@ -49,7 +51,9 @@ def portfolio_expected_utility(alpha, wealth, returns, probabilities, risk_free,
     return expected_utility(outcomes, probabilities, utility_function, param)
 
 
-def optimal_alpha(wealth, returns, probabilities, risk_free, utility_function, param, bounds=(0, 1)):
+def optimal_alpha(
+    wealth, returns, probabilities, risk_free, utility_function, param, bounds=(0, 1)
+):
     """Finds the share alpha in the risky asset that maximises expected utility.
     Parameters:
         wealth (float): Initial wealth W0 (must be positive).
@@ -69,8 +73,15 @@ def optimal_alpha(wealth, returns, probabilities, risk_free, utility_function, p
     def negative_expected_utility(alpha):
         # scipy can only minimise, so we minimise minus expected utility
         try:
-            return -portfolio_expected_utility(alpha, wealth, returns, probabilities,
-                                               risk_free, utility_function, param)
+            return -portfolio_expected_utility(
+                alpha,
+                wealth,
+                returns,
+                probabilities,
+                risk_free,
+                utility_function,
+                param,
+            )
         except ValueError:
             # this alpha gives wealth the utility function rejects (e.g. W1 <= 0): rule it out
             return np.inf
@@ -87,14 +98,20 @@ def optimal_alpha(wealth, returns, probabilities, risk_free, utility_function, p
     high = grid[min(best + 1, len(grid) - 1)]
     # xatol: how precisely to pin down alpha. Relative to the bracket, so tiny optimal shares
     # (e.g. a CARA investor with large wealth) are found just as accurately as large ones.
-    result = minimize_scalar(negative_expected_utility, bounds=(low, high), method="bounded",
-                             options={"xatol": (high - low) * 1e-6})
+    result = minimize_scalar(
+        negative_expected_utility,
+        bounds=(low, high),
+        method="bounded",
+        options={"xatol": (high - low) * 1e-6},
+    )
     if not np.isfinite(result.fun) or result.fun > values[best]:
         return float(grid[best])  # refinement failed: fall back to the best grid point
     return float(result.x)
 
 
-def mean_variance_alpha(wealth, returns, probabilities, risk_free, utility_function, param):
+def mean_variance_alpha(
+    wealth, returns, probabilities, risk_free, utility_function, param
+):
     """Approximates the optimal share with the mean-variance rule alpha* = (E[R] - Rf) / (RRA(W0) * Var(R)).
     For CRRA, RRA = gamma, so this is the familiar (E[R] - Rf) / (gamma * sigma^2).
     Parameters:
@@ -115,7 +132,9 @@ def mean_variance_alpha(wealth, returns, probabilities, risk_free, utility_funct
     return float(excess_return / (rra * var))
 
 
-def alpha_vs_parameter(params, wealth, returns, probabilities, risk_free, utility_function, bounds=(0, 1)):
+def alpha_vs_parameter(
+    params, wealth, returns, probabilities, risk_free, utility_function, bounds=(0, 1)
+):
     """Computes the numerical and the mean-variance alpha* for a range of utility parameters (for plotting).
     Parameters:
         params (list or np.ndarray): Utility parameters to loop over, e.g. gamma from 0.5 to 10.
@@ -123,8 +142,16 @@ def alpha_vs_parameter(params, wealth, returns, probabilities, risk_free, utilit
     Returns:
         tuple of np.ndarray: (numerical alpha*, mean-variance alpha*), one value per parameter.
     """
-    numerical = [optimal_alpha(wealth, returns, probabilities, risk_free, utility_function, p, bounds)
-                 for p in params]
-    approx = [mean_variance_alpha(wealth, returns, probabilities, risk_free, utility_function, p)
-              for p in params]
+    numerical = [
+        optimal_alpha(
+            wealth, returns, probabilities, risk_free, utility_function, p, bounds
+        )
+        for p in params
+    ]
+    approx = [
+        mean_variance_alpha(
+            wealth, returns, probabilities, risk_free, utility_function, p
+        )
+        for p in params
+    ]
     return np.array(numerical), np.array(approx)
