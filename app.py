@@ -2,7 +2,13 @@ import numpy as np
 import matplotlib.pyplot as plt
 import streamlit as st
 
-from src.utility import crra_utility, cara_utility, quad_utility
+from src.utility import (
+    crra_utility,
+    cara_utility,
+    quad_utility,
+    absolute_risk_aversion,
+    relative_risk_aversion,
+)
 from src.gamble import (
     expected_value,
     expected_utility,
@@ -16,6 +22,30 @@ from src.portfolio import (
     mean_variance_alpha,
     alpha_vs_parameter,
 )
+
+# Map the name the user picks to the function in src/utility.py
+UTILITY_FUNCTIONS = {
+    "CRRA": crra_utility,
+    "CARA": cara_utility,
+    "Quadratic": quad_utility,
+}
+
+
+# --- Cached calculations -------------------------------------------------------
+# Streamlit reruns the whole script on every slider move. These heavier optimisations are cached,
+# so they only rerun when their own inputs change (e.g. moving the gamble slider in Tab 1 doesn't redo them).
+
+@st.cache_data(show_spinner=False)
+def cached_alpha_vs_parameter(utility_name, params, wealth, returns, probabilities, risk_free, bounds):
+    return alpha_vs_parameter(np.array(params), wealth, list(returns), list(probabilities), risk_free,
+                              UTILITY_FUNCTIONS[utility_name], bounds)
+
+
+@st.cache_data(show_spinner=False)
+def cached_optimal_amounts(utility_name, param, wealth_levels, returns, probabilities, risk_free, bounds):
+    u = UTILITY_FUNCTIONS[utility_name]
+    return [optimal_alpha(w, list(returns), list(probabilities), risk_free, u, param, bounds) * w
+            for w in wealth_levels]
 
 
 def plot_gamble(outcomes, probabilities, utility_function, param):
@@ -110,6 +140,22 @@ def plot_alpha_vs_parameter(params, numerical, approx, current_param, current_al
     return fig
 
 
+
+def plot_curves_vs_wealth(curves, ylabel, title):
+    """Draws one line per utility type against wealth. `curves` maps a label to (wealth, values)."""
+    fig, ax = plt.subplots(figsize=(5, 3.6))
+    for label, (w, values) in curves.items():
+        ax.plot(w, values, linewidth=2, label=label)
+    ax.set_xlabel("Wealth W")
+    ax.set_ylabel(ylabel)
+    ax.set_title(title, fontsize=10)
+    ax.set_ylim(bottom=0)
+    ax.legend(fontsize=8)
+    ax.grid(alpha=0.3)
+    fig.tight_layout()
+    return fig
+
+
 st.set_page_config(page_title="Utility and Portfolio Choice", layout="wide")
 
 st.title("Utility and Portfolio Choice")
@@ -123,12 +169,6 @@ st.sidebar.header("Investor")
 
 utility_name = st.sidebar.selectbox("Utility function", ["CRRA", "CARA", "Quadratic"])
 
-# Map the name the user picks to the function in src/utility.py
-UTILITY_FUNCTIONS = {
-    "CRRA": crra_utility,
-    "CARA": cara_utility,
-    "Quadratic": quad_utility,
-}
 utility_function = UTILITY_FUNCTIONS[utility_name]
 
 # Each utility type has its own parameter, with its own label and sensible range (min, max, default, step)
@@ -228,8 +268,8 @@ with tab_portfolio:
         with plot_right:
             st.markdown(f"**Optimal α* across {param_label.lower()}**")
             params = np.linspace(param_min, param_max, 30)
-            numerical, approx = alpha_vs_parameter(params, wealth, returns, probabilities, risk_free,
-                                                   utility_function, bounds)
+            numerical, approx = cached_alpha_vs_parameter(utility_name, tuple(params), wealth, tuple(returns),
+                                                          tuple(probabilities), risk_free, bounds)
             st.pyplot(plot_alpha_vs_parameter(params, numerical, approx, param, best_alpha, param_label))
 
         st.caption(
@@ -242,4 +282,70 @@ with tab_portfolio:
 
 with tab_compare:
     st.subheader("Compare risk aversion")
-    st.info("Task 23: ARA and RRA against wealth for CRRA vs CARA.")
+    st.write(
+        "How does risk aversion change as the investor gets richer? "
+        "CRRA, CARA and quadratic utility give three very different answers."
+    )
+
+    col_g, col_a, col_b = st.columns(3)
+    with col_g:
+        gamma_c = st.slider("CRRA: γ", 0.1, 10.0, 2.0, step=0.1, key="compare_gamma")
+    with col_a:
+        a_c = st.slider("CARA: a", 0.1, 10.0, 2.0, step=0.1, key="compare_a")
+    with col_b:
+        show_quad = st.checkbox("Include quadratic utility", value=True)
+        b_c = st.slider("Quadratic: b", 0.01, 0.2, 0.05, step=0.01, key="compare_b", disabled=not show_quad)
+
+    w_low, w_high = st.slider("Wealth range", 0.1, 10.0, (0.5, 5.0), step=0.1)
+    w_grid = np.linspace(w_low, w_high, 100)
+
+    # Each utility type with its parameter; quadratic only up to just below its bliss point
+    compare = {"CRRA": (crra_utility, gamma_c, w_grid), "CARA": (cara_utility, a_c, w_grid)}
+    if show_quad:
+        bliss = 1 / (2 * b_c)
+        w_quad = w_grid[w_grid < 0.98 * bliss]
+        if len(w_quad) > 1:
+            compare["Quadratic"] = (quad_utility, b_c, w_quad)
+        else:
+            st.warning(f"The whole wealth range is past the quadratic bliss point 1/(2b) = {bliss:.2f}.")
+
+    ara_curves, rra_curves = {}, {}
+    for name, (u, par, w) in compare.items():
+        ara_curves[name] = (w, absolute_risk_aversion(w, u, par))
+        rra_curves[name] = (w, relative_risk_aversion(w, u, par))
+
+    left, right = st.columns(2)
+    with left:
+        st.pyplot(plot_curves_vs_wealth(ara_curves, "ARA = −u″/u′", "Absolute risk aversion"))
+    with right:
+        st.pyplot(plot_curves_vs_wealth(rra_curves, "RRA = W · ARA", "Relative risk aversion"))
+
+    st.markdown(
+        "- **CRRA:** relative risk aversion is constant at γ, while absolute risk aversion falls with wealth.\n"
+        "- **CARA:** absolute risk aversion is constant at a, so relative risk aversion rises with wealth.\n"
+        "- **Quadratic:** both rise with wealth and explode near the bliss point, which is why it's seen as implausible."
+    )
+
+    # What this means for portfolios, using the market from the Portfolio choice tab
+    st.markdown("**What it means for portfolios**")
+    st.write(
+        "The amount each investor puts in the risky asset at different wealth levels, "
+        "using the market from the *Portfolio choice* tab."
+    )
+    try:
+        w_portfolio = np.linspace(w_low, w_high, 20)
+        amount_curves = {}
+        for name, (u, par, w) in compare.items():
+            w_p = w_portfolio[w_portfolio <= w.max()]
+            amounts = cached_optimal_amounts(name, par, tuple(w_p), tuple(returns), tuple(probabilities),
+                                             risk_free, bounds)
+            amount_curves[name] = (w_p, amounts)
+        st.pyplot(plot_curves_vs_wealth(amount_curves, "Amount in risky asset α*·W", "Optimal risky investment"))
+        st.caption(
+            "CRRA investors keep a constant share, so the amount grows in proportion to wealth. "
+            "CARA investors hold the same amount at every wealth level (as long as the bounds on α don't bind). "
+            "Quadratic investors' absolute risk aversion rises with wealth, so beyond some point "
+            "they invest less as they get richer."
+        )
+    except ValueError as e:
+        st.error(f"Could not compute the optimal portfolios for these inputs: {e}")
