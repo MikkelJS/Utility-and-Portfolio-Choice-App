@@ -45,10 +45,10 @@ Each tab has a *Show the maths* section with the formulas behind it.
 
 - **Modular design.** The finance logic lives in `src/`, separate from the user interface in `app.py`. Each formula is written once and reused, for example `relative_risk_aversion` builds on `absolute_risk_aversion`, and the portfolio problem reuses the gamble functions.
 - **Robust numerical optimisation.** The optimal portfolio is found with a coarse grid search, which skips infeasible α values where wealth would turn negative, followed by refinement with `scipy.optimize.minimize_scalar`. A plain optimiser got stuck when wide bounds included infeasible regions.
-- **Numerical stability.** For CARA utility, −e^(−aW) underflows to zero at high wealth, which made the certainty equivalent infinite and the optimal portfolio wrong. The fix uses CARA's translation invariance: shift the outcomes before exponentiating. That is mathematically identical but numerically safe.
+- **Numerical stability.** For CARA utility, −e^(−aW) underflows to zero at high wealth, which made the certainty equivalent infinite and the optimal portfolio wrong. The fix uses CARA's translation invariance: shift the outcomes before exponentiating. For CRRA, W^(1−γ) is lost to rounding at high wealth, so outcomes are measured relative to wealth, using scale invariance. Both are mathematically identical but numerically safe.
 - **Input validation.** Every function checks its inputs (positive wealth, the bliss point for quadratic utility, valid probabilities) and raises a clear `ValueError`, which the app shows as a message instead of crashing.
 - **Caching.** Streamlit reruns the whole script on every interaction, so the heavier optimisations are cached with `st.cache_data`.
-- **Tested.** A `pytest` suite checks correct values, error cases and economic properties: Jensen's inequality, constant RRA for CRRA, the risk premium vanishing as risk aversion goes to zero, and the CARA fix at high wealth.
+- **Tested.** A `pytest` suite checks correct values, error cases and economic properties: Jensen's inequality, constant RRA for CRRA, the risk premium vanishing as risk aversion goes to zero, and the CARA and CRRA fixes at high wealth.
 - **Formatted and linted** with `ruff`.
 
 ## Project structure
