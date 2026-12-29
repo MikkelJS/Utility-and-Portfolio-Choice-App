@@ -49,32 +49,47 @@ def cached_optimal_amounts(utility_name, param, wealth_levels, returns, probabil
 
 
 def plot_gamble(outcomes, probabilities, utility_function, param):
-    """Draws u(W) with the gamble's chord, E[x], CE and the risk premium. Returns a matplotlib figure."""
-    low, high = min(outcomes), max(outcomes)
+    """Draws u(W) with the gamble's chord, E[x], CE and the risk premium. Returns a matplotlib figure.
+
+    Utility is rescaled so that u(low outcome) = 0 and u(high outcome) = 1. A positive affine
+    transformation a + b*u describes exactly the same preferences, so the picture keeps its meaning,
+    and it stays readable when raw utility values are tiny (e.g. CARA at high wealth).
+    """
+    outcomes = np.asarray(outcomes, dtype=float)
+    probabilities = np.asarray(probabilities, dtype=float)
+    low, high = outcomes.min(), outcomes.max()
     ev = expected_value(outcomes, probabilities)
-    eu = expected_utility(outcomes, probabilities, utility_function, param)
     ce = certainty_equivalent(outcomes, probabilities, utility_function, param)
 
+    def raw_utility(w):
+        if utility_function is cara_utility:
+            return -np.exp(-param * (np.asarray(w, dtype=float) - low))  # shifted: avoids underflow
+        return utility_function(w, param)
+
+    u_low, u_high = float(raw_utility(low)), float(raw_utility(high))
+    scale = u_high - u_low if u_high > u_low else 1.0
+
+    def u_scaled(w):
+        return (raw_utility(w) - u_low) / scale
+
     # Wealth range for the curve: a bit wider than the gamble, but always valid for the utility function
-    spread = max(high - low, 0.2)
-    w_min = max(low - 0.4 * spread, 0.01)
+    spread = max(high - low, 0.2 * max(abs(ev), 1e-9))
+    w_min = max(low - 0.4 * spread, 0.01 * max(low, 1e-9))
     w_max = high + 0.4 * spread
     if utility_function is quad_utility:
         w_max = min(w_max, 0.999 / (2 * param))  # stay below the bliss point
     w = np.linspace(w_min, w_max, 300)
-    u = utility_function(w, param)
-    u_low, u_high = utility_function(np.array([low, high]), param)
-    u_ev = float(utility_function(ev, param))
+    u = u_scaled(w)
+    eu = float(np.sum(probabilities * u_scaled(outcomes)))
+    u_ev = float(u_scaled(ev))
 
-    # Zoom the y-axis on the gamble, so a steep curve at low wealth doesn't squash the picture
-    u_range = max(u_high - u_low, 1e-6)
-    y_min, y_max = u_low - 0.35 * u_range, u_high + 0.2 * u_range
+    y_min, y_max = -0.35, 1.2
 
     fig, ax = plt.subplots(figsize=(8, 5))
     ax.set_ylim(y_min, y_max)
     ax.plot(w, u, linewidth=2, label="Utility u(W)")
-    ax.plot([low, high], [u_low, u_high], color="grey", linestyle="--", label="Chord between outcomes")
-    ax.scatter([low, high], [u_low, u_high], color="black", zorder=3)
+    ax.plot([low, high], [0, 1], color="grey", linestyle="--", label="Chord between outcomes")
+    ax.scatter([low, high], [0, 1], color="black", zorder=3)
     ax.scatter([ev], [u_ev], color="tab:green", zorder=3, label="u(E[x]), utility of the sure amount")
     ax.scatter([ev], [eu], color="tab:red", zorder=3, label="E[u(x)], utility of the gamble")
     ax.scatter([ce], [eu], color="tab:purple", zorder=3, label="Certainty equivalent")
@@ -82,16 +97,17 @@ def plot_gamble(outcomes, probabilities, utility_function, param):
     ax.vlines([ce, ev], y_min, eu, color="lightgrey", linestyle=":")
 
     # Double arrow marking the risk premium E[x] - CE, below the chord
-    y_arrow = u_low - 0.15 * u_range
+    y_arrow = -0.15
     ax.annotate("", xy=(ce, y_arrow), xytext=(ev, y_arrow), arrowprops=dict(arrowstyle="<->", color="tab:purple"))
-    ax.text((ce + ev) / 2, y_arrow, "Risk premium", ha="center", va="top", color="tab:purple")
+    ax.text((ce + ev) / 2, y_arrow - 0.03, "Risk premium", ha="center", va="top", color="tab:purple")
 
     ax.set_xlabel("Wealth W")
-    ax.set_ylabel("Utility u(W)")
+    ax.set_ylabel("Utility (rescaled: low outcome = 0, high outcome = 1)")
     ax.legend(loc="upper left", fontsize=8)
     ax.grid(alpha=0.3)
     fig.tight_layout()
     return fig
+
 
 def plot_expected_utility_vs_alpha(wealth, returns, probabilities, risk_free, utility_function, param,
                                    bounds, best_alpha):
@@ -171,16 +187,27 @@ utility_name = st.sidebar.selectbox("Utility function", ["CRRA", "CARA", "Quadra
 
 utility_function = UTILITY_FUNCTIONS[utility_name]
 
-# Each utility type has its own parameter, with its own label and sensible range (min, max, default, step)
+wealth = st.sidebar.number_input("Initial wealth W₀", min_value=0.1, value=1.0, step=0.1)
+
+# Each utility type has its own parameter, with its own label and sensible range (min, max, default, step).
+# CARA's a and quadratic's b are measured per unit of wealth, so their ranges scale with W₀:
+# a = 2 is sensible when W₀ = 1, but with W₀ = 1000 it would mean a relative risk aversion of 2000.
 PARAMETERS = {
     "CRRA": ("Relative risk aversion γ", 0.1, 10.0, 2.0, 0.1),
-    "CARA": ("Absolute risk aversion a", 0.1, 10.0, 2.0, 0.1),
-    "Quadratic": ("Quadratic parameter b", 0.01, 0.2, 0.05, 0.01),
+    "CARA": ("Absolute risk aversion a", 0.1 / wealth, 10.0 / wealth, 2.0 / wealth, 0.1 / wealth),
+    "Quadratic": ("Quadratic parameter b", 0.01 / wealth, 0.2 / wealth, 0.05 / wealth, 0.01 / wealth),
 }
 param_label, param_min, param_max, param_default, param_step = PARAMETERS[utility_name]
-param = st.sidebar.slider(param_label, param_min, param_max, param_default, step=param_step)
+decimals = max(2, int(np.ceil(-np.log10(param_step))) + 1)
+param = st.sidebar.slider(param_label, param_min, param_max, param_default, step=param_step,
+                          format=f"%.{decimals}f")
 
-wealth = st.sidebar.number_input("Initial wealth W₀", min_value=0.1, value=1.0, step=0.1)
+# Show what the parameter means at the investor's own wealth level
+try:
+    rra_at_w0 = float(relative_risk_aversion(wealth, utility_function, param))
+    st.sidebar.caption(f"Relative risk aversion at W₀: **{rra_at_w0:.2f}** (realistic values are roughly 1–10).")
+except ValueError as e:
+    st.sidebar.error(str(e))
 
 # --- Main area: one tab per part of the app -----------------------------------
 tab_gamble, tab_portfolio, tab_compare = st.tabs(
@@ -293,21 +320,19 @@ with tab_compare:
     with col_a:
         a_c = st.slider("CARA: a", 0.1, 10.0, 2.0, step=0.1, key="compare_a")
     with col_b:
-        show_quad = st.checkbox("Include quadratic utility", value=True)
-        b_c = st.slider("Quadratic: b", 0.01, 0.2, 0.05, step=0.01, key="compare_b", disabled=not show_quad)
+        b_c = st.slider("Quadratic: b", 0.01, 0.2, 0.05, step=0.01, key="compare_b")
 
     w_low, w_high = st.slider("Wealth range", 0.1, 10.0, (0.5, 5.0), step=0.1)
     w_grid = np.linspace(w_low, w_high, 100)
 
     # Each utility type with its parameter; quadratic only up to just below its bliss point
     compare = {"CRRA": (crra_utility, gamma_c, w_grid), "CARA": (cara_utility, a_c, w_grid)}
-    if show_quad:
-        bliss = 1 / (2 * b_c)
-        w_quad = w_grid[w_grid < 0.98 * bliss]
-        if len(w_quad) > 1:
-            compare["Quadratic"] = (quad_utility, b_c, w_quad)
-        else:
-            st.warning(f"The whole wealth range is past the quadratic bliss point 1/(2b) = {bliss:.2f}.")
+    bliss = 1 / (2 * b_c)
+    w_quad = w_grid[w_grid < 0.98 * bliss]
+    if len(w_quad) > 1:
+        compare["Quadratic"] = (quad_utility, b_c, w_quad)
+    else:
+        st.warning(f"The whole wealth range is past the quadratic bliss point 1/(2b) = {bliss:.2f}.")
 
     ara_curves, rra_curves = {}, {}
     for name, (u, par, w) in compare.items():
