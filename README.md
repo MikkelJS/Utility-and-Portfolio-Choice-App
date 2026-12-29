@@ -2,7 +2,7 @@
 
 An interactive Streamlit app that shows how risk aversion shapes the value of a gamble and the optimal split between a risky and a risk-free asset. It covers three classic utility functions: CRRA, CARA and quadratic.
 
-**Live app:** _add your Streamlit Community Cloud link here_
+**Live app:** https://utility-portfolio-choice.streamlit.app/
 
 ![Screenshot of the app](docs/screenshot.png)
 
@@ -79,11 +79,6 @@ Run the tests with:
 ```bash
 python -m pytest
 ```
-
-## Possible extensions
-
-- **Real market data:** estimate the risky asset's return distribution from index prices (`yfinance`) and the risk-free rate from FRED, cached in a local SQLite database.
-- **Fat tails:** compare the optimal portfolio under the empirical return distribution with a two-state approximation that has the same mean and variance, to isolate the effect of crashes and skewness.
 
 ## License
 
