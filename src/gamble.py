@@ -27,16 +27,6 @@ def expected_utility(outcomes, probabilities, utility_function, param):
 
 # Certainty Equivalent and Risk premium
 def inverse_utility(utility, utility_function, param):
-    """Finds the wealth level that gives a certain utility level, i.e. solves u(W) = utility for W.
-    Parameters:
-        utility (float or np.ndarray): The utility level(s) to invert.
-        utility_function (callable): The utility function used (crra_utility, cara_utility or quad_utility).
-        param (float): The utility parameter (gamma for CRRA, a for CARA, b for quadratic).
-    Returns:
-        float or np.ndarray: The wealth level(s) W with u(W) = utility.
-    Raises:
-        ValueError: If the utility function is not recognized.
-    """
     utility = np.asarray(utility, dtype=float)
     if utility_function is crra_utility:
         if np.isclose(param, 1):
@@ -62,6 +52,15 @@ def certainty_equivalent(outcomes, probabilities, utility_function, param):
     Raises:
         ValueError: If the gamble or an outcome is invalid for the utility function.
     """
+    if utility_function is cara_utility:
+        # -exp(-a*W) underflows to 0 for large a*W (above ~700), which would make the CE infinite.
+        # CARA is translation invariant, so we shift all outcomes by the smallest one first:
+        # CE = x_min - ln(E[exp(-a * (x - x_min))]) / a   (mathematically identical, numerically safe)
+        outcomes, probabilities = validate_gamble(outcomes, probabilities)
+        utility_function(outcomes, param)  # run the usual input checks
+        shift = outcomes.min()
+        return float(shift - np.log(np.sum(probabilities * np.exp(-param * (outcomes - shift)))) / param)
+
     eu = expected_utility(outcomes, probabilities, utility_function, param)
     return float(inverse_utility(eu, utility_function, param))
 

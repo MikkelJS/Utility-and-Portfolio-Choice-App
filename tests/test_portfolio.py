@@ -66,3 +66,10 @@ def test_infeasible_bounds_raise():
     # alpha above 6 makes wealth negative in the bad state
     with pytest.raises(ValueError):
         optimal_alpha(1, RETURNS, PROBS, RF, crra_utility, 2, bounds=(7, 20))
+
+
+def test_cara_amount_correct_at_large_wealth():
+    # a * W0 = 800 would underflow without the rescaling in portfolio_expected_utility
+    amount_small = optimal_alpha(10, RETURNS, PROBS, RF, cara_utility, 0.4, bounds=(0, 1)) * 10
+    amount_large = optimal_alpha(2000, RETURNS, PROBS, RF, cara_utility, 0.4, bounds=(0, 1)) * 2000
+    assert amount_large == pytest.approx(amount_small, rel=1e-3)
