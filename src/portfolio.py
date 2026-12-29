@@ -2,7 +2,7 @@ import numpy as np
 from scipy.optimize import minimize_scalar
 
 from src.gamble import validate_gamble, expected_value, variance, expected_utility
-from src.utility import relative_risk_aversion
+from src.utility import relative_risk_aversion, cara_utility
 
 
 def portfolio_wealth(alpha, wealth, returns, risk_free):
@@ -25,6 +25,8 @@ def portfolio_wealth(alpha, wealth, returns, risk_free):
 
 def portfolio_expected_utility(alpha, wealth, returns, probabilities, risk_free, utility_function, param):
     """Calculates the expected utility E[u(W1)] of investing a share alpha in the risky asset.
+    For CARA, the result is rescaled by the positive constant exp(a * W0 * Rf) to avoid numerical underflow
+    when a * W0 is large. A positive rescaling doesn't change which alpha is best.
     Parameters:
         alpha (float): Share of wealth invested in the risky asset.
         wealth (float): Initial wealth W0 (must be positive).
@@ -34,11 +36,16 @@ def portfolio_expected_utility(alpha, wealth, returns, probabilities, risk_free,
         utility_function (callable): The utility function to use (crra_utility, cara_utility or quad_utility).
         param (float): The utility parameter (gamma for CRRA, a for CARA, b for quadratic).
     Returns:
-        float: Expected utility of end-of-period wealth.
+        float: Expected utility of end-of-period wealth (rescaled for CARA, see above).
     Raises:
         ValueError: If the inputs are invalid, or if end-of-period wealth is invalid for the utility function.
     """
     outcomes = portfolio_wealth(alpha, wealth, returns, risk_free)
+    if utility_function is cara_utility:
+        outcomes, probabilities = validate_gamble(outcomes, probabilities)
+        cara_utility(outcomes, param)  # run the usual input checks
+        # -exp(-a*W1) = exp(-a*W0*Rf) * (-exp(-a*(W1 - W0*Rf))): drop the constant first factor
+        return np.sum(probabilities * -np.exp(-param * (outcomes - wealth * risk_free)))
     return expected_utility(outcomes, probabilities, utility_function, param)
 
 
@@ -78,7 +85,10 @@ def optimal_alpha(wealth, returns, probabilities, risk_free, utility_function, p
     # Step 2: refine between the grid points on either side of the best one
     low = grid[max(best - 1, 0)]
     high = grid[min(best + 1, len(grid) - 1)]
-    result = minimize_scalar(negative_expected_utility, bounds=(low, high), method="bounded")
+    # xatol: how precisely to pin down alpha. Relative to the bracket, so tiny optimal shares
+    # (e.g. a CARA investor with large wealth) are found just as accurately as large ones.
+    result = minimize_scalar(negative_expected_utility, bounds=(low, high), method="bounded",
+                             options={"xatol": (high - low) * 1e-6})
     if not np.isfinite(result.fun) or result.fun > values[best]:
         return float(grid[best])  # refinement failed: fall back to the best grid point
     return float(result.x)
