@@ -15,7 +15,6 @@ from src.portfolio import (
     portfolio_expected_utility,
 )
 from src.utility import (
-    absolute_risk_aversion,
     cara_utility,
     crra_utility,
     quad_utility,
@@ -53,8 +52,8 @@ FORMULAS = {
 
 
 # --- Cached calculations -------------------------------------------------------
-# Streamlit reruns the whole script on every slider move. These heavier optimisations are cached,
-# so they only rerun when their own inputs change (e.g. moving the gamble slider in Tab 1 doesn't redo them).
+# Heavy calculations that depend only on the inputs of a single tab are cached with st.cache_data.
+
 
 
 @st.cache_data(show_spinner=False)
@@ -168,7 +167,7 @@ def plot_gamble(outcomes, probabilities, utility_function, param):
     )
 
     ax.set_xlabel("Wealth W")
-    ax.set_ylabel("Utility (rescaled: low outcome = 0, high outcome = 1)")
+    ax.set_ylabel("Utility u(W)")
     ax.legend(loc="upper left", fontsize=8)
     ax.grid(alpha=0.3)
     fig.tight_layout()
@@ -258,21 +257,6 @@ def plot_alpha_vs_parameter(
     return fig
 
 
-def plot_curves_vs_wealth(curves, ylabel, title):
-    """Draws one line per utility type against wealth. `curves` maps a label to (wealth, values)."""
-    fig, ax = plt.subplots(figsize=(5, 3.6))
-    for label, (w, values) in curves.items():
-        ax.plot(w, values, linewidth=2, label=label)
-    ax.set_xlabel("Wealth W")
-    ax.set_ylabel(ylabel)
-    ax.set_title(title, fontsize=10)
-    ax.set_ylim(bottom=0)
-    ax.legend(fontsize=8)
-    ax.grid(alpha=0.3)
-    fig.tight_layout()
-    return fig
-
-
 st.set_page_config(page_title="Utility and Portfolio Choice", layout="wide")
 
 st.title("Utility and Portfolio Choice")
@@ -333,16 +317,16 @@ try:
 except ValueError as e:
     st.sidebar.error(str(e))
 
-# --- Main area: one tab per part of the app -----------------------------------
-tab_gamble, tab_portfolio, tab_compare = st.tabs(
-    ["Utility and gamble", "Portfolio choice", "Compare risk aversion"]
+# --- Tabs  -----------------------------------------------------------------
+tab_gamble, tab_portfolio = st.tabs(
+    ["Utility and gamble", "Portfolio choice"]
 )
 
 with tab_gamble:
     st.subheader("Utility and gamble")
     st.write(
-        "The investor faces a gamble: win or lose **h** around their wealth W₀. "
-        "How much is that gamble worth to them as a sure amount?"
+        "The investor faces a gamble: win or lose **h** around their initial wealth W₀. "
+        "Certainty equivalent and risk premium show how much they dislike the risk associated with the gamble."
     )
 
     # Largest gamble that keeps both outcomes valid: wealth stays positive, and for quadratic
@@ -378,8 +362,9 @@ with tab_gamble:
 
         st.pyplot(plot_gamble(outcomes, probabilities, utility_function, param))
         st.caption(
-            "Because u is concave, the chord lies below the curve: the gamble's expected utility (red) "
-            "is lower than the utility of its expected value (green). The certainty equivalent is the "
+            "Investor is risk averse, and therefore utility function u(W) is concave. "
+            "The gamble's expected utility (red) "
+            "is lower than the utility of its expected value (green). The certainty equivalent (purple) is the "
             "sure wealth with the same utility as the gamble, and the risk premium is the gap to E[x]."
         )
     except ValueError as e:
@@ -393,6 +378,8 @@ with tab_gamble:
         st.latex(r"E[x] = \sum_i p_i x_i \qquad E[u(x)] = \sum_i p_i \, u(x_i)")
         st.markdown(
             "**Certainty equivalent**: the sure wealth that gives the same utility as the gamble. "
+        )
+        st.markdown(
             "**Risk premium**: how much expected value the investor gives up to avoid the risk."
         )
         st.latex(r"u(CE) = E[u(x)] \qquad \pi = E[x] - CE")
@@ -406,7 +393,7 @@ with tab_gamble:
 with tab_portfolio:
     st.subheader("Portfolio choice")
     st.write(
-        "The investor splits wealth W₀ between a risk-free asset and a risky asset, "
+        "The investor splits initial wealth W₀ between a risk-free asset and a risky asset, "
         "putting a share **α** in the risky one. Which α maximises expected utility?"
     )
 
@@ -426,10 +413,7 @@ with tab_portfolio:
     with col_rf:
         rf = st.number_input("Risk-free rate (%)", value=2.0, step=0.5) / 100
 
-    allow_leverage = st.checkbox(
-        "Allow short selling and leverage (α between −2 and 3)"
-    )
-    bounds = (-2.0, 3.0) if allow_leverage else (0.0, 1.0)
+    bounds = (0.0, 1.0)  # no short selling, no leverage
 
     # Two equally likely states with the chosen mean and volatility: R = 1 + μ ± σ (gross returns)
     returns = [1 + mu + sigma, 1 + mu - sigma]
@@ -442,7 +426,6 @@ with tab_portfolio:
     risk_free = 1 + rf
     st.caption(
         f"Model: the risky asset returns {returns[0] - 1:+.1%} or {returns[1] - 1:+.1%} with equal probability. "
-        "That matches the expected return and volatility you chose."
     )
 
     try:
@@ -496,11 +479,6 @@ with tab_portfolio:
                 )
             )
 
-        st.caption(
-            "The mean-variance rule α* ≈ (E[R] − Rf) / (RRA · σ²) uses only the mean and variance. "
-            "It is close to the numerical optimum when positions are small, and it ignores the bounds on α. "
-            "Try CARA and change W₀: the share α* falls, but the amount α*·W₀ stays the same."
-        )
     except ValueError as e:
         st.error(f"These inputs aren't valid for {utility_name} utility: {e}")
 
@@ -524,103 +502,3 @@ with tab_portfolio:
             "For CARA, $R(W_0) = aW_0$, so the *amount* $\\alpha^* W_0$ doesn't depend on wealth."
         )
 
-with tab_compare:
-    st.subheader("Compare risk aversion")
-    st.write(
-        "How does risk aversion change as the investor gets richer? "
-        "CRRA, CARA and quadratic utility give three very different answers."
-    )
-
-    col_g, col_a, col_b = st.columns(3)
-    with col_g:
-        gamma_c = st.slider("CRRA: γ", 0.1, 10.0, 2.0, step=0.1, key="compare_gamma")
-    with col_a:
-        a_c = st.slider("CARA: a", 0.1, 10.0, 2.0, step=0.1, key="compare_a")
-    with col_b:
-        b_c = st.slider("Quadratic: b", 0.01, 0.2, 0.05, step=0.01, key="compare_b")
-
-    w_low, w_high = st.slider("Wealth range", 0.1, 10.0, (0.5, 5.0), step=0.1)
-    w_grid = np.linspace(w_low, w_high, 100)
-
-    # Each utility type with its parameter; quadratic only up to just below its bliss point
-    compare = {
-        "CRRA": (crra_utility, gamma_c, w_grid),
-        "CARA": (cara_utility, a_c, w_grid),
-    }
-    bliss = 1 / (2 * b_c)
-    w_quad = w_grid[w_grid < 0.98 * bliss]
-    if len(w_quad) > 1:
-        compare["Quadratic"] = (quad_utility, b_c, w_quad)
-    else:
-        st.warning(
-            f"The whole wealth range is past the quadratic bliss point 1/(2b) = {bliss:.2f}."
-        )
-
-    ara_curves, rra_curves = {}, {}
-    for name, (u, par, w) in compare.items():
-        ara_curves[name] = (w, absolute_risk_aversion(w, u, par))
-        rra_curves[name] = (w, relative_risk_aversion(w, u, par))
-
-    left, right = st.columns(2)
-    with left:
-        st.pyplot(
-            plot_curves_vs_wealth(ara_curves, "ARA = −u″/u′", "Absolute risk aversion")
-        )
-    with right:
-        st.pyplot(
-            plot_curves_vs_wealth(rra_curves, "RRA = W · ARA", "Relative risk aversion")
-        )
-
-    st.markdown(
-        "- **CRRA:** relative risk aversion is constant at γ, while absolute risk aversion falls with wealth.\n"
-        "- **CARA:** absolute risk aversion is constant at a, so relative risk aversion rises with wealth.\n"
-        "- **Quadratic:** both rise with wealth and explode near the bliss point, which is why it's seen as implausible."
-    )
-
-    with st.expander("Show the maths"):
-        for column, name in zip(st.columns(3), ["CRRA", "CARA", "Quadratic"]):
-            u_formula, ara_formula, rra_formula, valid = FORMULAS[name]
-            with column:
-                st.markdown(f"**{name}**")
-                st.latex(u_formula)
-                st.latex(ara_formula)
-                st.latex(rra_formula)
-
-    # What this means for portfolios, using the market from the Portfolio choice tab
-    st.markdown("**What it means for portfolios**")
-    st.write(
-        "The amount each investor puts in the risky asset at different wealth levels, "
-        "using the market from the *Portfolio choice* tab."
-    )
-    try:
-        if returns[1] <= 0:
-            raise ValueError(
-                "the market set in the Portfolio choice tab isn't valid (see the message there)."
-            )
-        w_portfolio = np.linspace(w_low, w_high, 20)
-        amount_curves = {}
-        for name, (u, par, w) in compare.items():
-            w_p = w_portfolio[w_portfolio <= w.max()]
-            amounts = cached_optimal_amounts(
-                name,
-                par,
-                tuple(w_p),
-                tuple(returns),
-                tuple(probabilities),
-                risk_free,
-                bounds,
-            )
-            amount_curves[name] = (w_p, amounts)
-        st.pyplot(
-            plot_curves_vs_wealth(
-                amount_curves, "Amount in risky asset α*·W", "Optimal risky investment"
-            )
-        )
-        st.caption(
-            "CRRA investors keep a constant share, so the amount grows in proportion to wealth. "
-            "CARA investors hold the same amount at every wealth level (as long as the bounds on α don't bind). "
-            "Quadratic investors' absolute risk aversion rises with wealth, so beyond some point "
-            "they invest less as they get richer."
-        )
-    except ValueError as e:
-        st.error(f"Could not compute the optimal portfolios for these inputs: {e}")
