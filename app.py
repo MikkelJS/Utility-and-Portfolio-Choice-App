@@ -30,6 +30,28 @@ UTILITY_FUNCTIONS = {
     "Quadratic": quad_utility,
 }
 
+# Formulas shown in the "Show the maths" sections: (utility, ARA, RRA, valid range) per utility type
+FORMULAS = {
+    "CRRA": (
+        r"u(W) = \frac{W^{1-\gamma} - 1}{1-\gamma} \quad (\ln W \text{ if } \gamma = 1)",
+        r"A(W) = -\frac{u''(W)}{u'(W)} = \frac{\gamma}{W}",
+        r"R(W) = W \cdot A(W) = \gamma",
+        r"W > 0",
+    ),
+    "CARA": (
+        r"u(W) = -e^{-aW}",
+        r"A(W) = -\frac{u''(W)}{u'(W)} = a",
+        r"R(W) = W \cdot A(W) = aW",
+        r"a > 0",
+    ),
+    "Quadratic": (
+        r"u(W) = W - bW^2",
+        r"A(W) = -\frac{u''(W)}{u'(W)} = \frac{2b}{1 - 2bW}",
+        r"R(W) = W \cdot A(W) = \frac{2bW}{1 - 2bW}",
+        r"0 < W < \frac{1}{2b} \text{ (below the bliss point)}",
+    ),
+}
+
 
 # --- Cached calculations -------------------------------------------------------
 # Streamlit reruns the whole script on every slider move. These heavier optimisations are cached,
@@ -188,6 +210,7 @@ utility_name = st.sidebar.selectbox("Utility function", ["CRRA", "CARA", "Quadra
 utility_function = UTILITY_FUNCTIONS[utility_name]
 
 wealth = st.sidebar.number_input("Initial wealth W₀", min_value=0.1, value=1.0, step=0.1)
+st.sidebar.caption(f"W₀ = {wealth:,.2f}")
 
 # Each utility type has its own parameter, with its own label and sensible range (min, max, default, step).
 # CARA's a and quadratic's b are measured per unit of wealth, so their ranges scale with W₀:
@@ -221,9 +244,15 @@ with tab_gamble:
         "How much is that gamble worth to them as a sure amount?"
     )
 
+    # Largest gamble that keeps both outcomes valid: wealth stays positive, and for quadratic
+    # utility the good outcome stays below the bliss point 1/(2b)
+    h_max = 0.95 * wealth
+    if utility_function is quad_utility:
+        h_max = min(h_max, 0.99 / (2 * param) - wealth)
+
     col_h, col_p = st.columns(2)
     with col_h:
-        h = st.slider("Gamble size h", 0.0, round(0.95 * wealth, 2), round(0.5 * wealth, 2), step=0.01)
+        h = st.slider("Gamble size h", 0.0, round(h_max, 2), round(0.5 * h_max, 2), step=0.01)
     with col_p:
         p = st.slider("Probability of winning p", 0.0, 1.0, 0.5, step=0.01)
 
@@ -237,10 +266,10 @@ with tab_gamble:
         rp_ap = arrow_pratt_risk_premium(outcomes, probabilities, utility_function, param)
 
         m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Expected value E[x]", f"{ev:.4f}")
-        m2.metric("Certainty equivalent", f"{ce:.4f}")
-        m3.metric("Risk premium (exact)", f"{rp:.4f}")
-        m4.metric("Arrow-Pratt approx.", f"{rp_ap:.4f}")
+        m1.metric("Expected value E[x]", f"{ev:,.2f}")
+        m2.metric("Certainty equivalent", f"{ce:,.2f}")
+        m3.metric("Risk premium (exact)", f"{rp:,.2f}")
+        m4.metric("Arrow-Pratt approx.", f"{rp_ap:,.2f}")
 
         st.pyplot(plot_gamble(outcomes, probabilities, utility_function, param))
         st.caption(
@@ -250,6 +279,24 @@ with tab_gamble:
         )
     except ValueError as e:
         st.error(f"These inputs aren't valid for {utility_name} utility: {e}")
+
+    with st.expander("Show the maths"):
+        u_formula, ara_formula, rra_formula, valid = FORMULAS[utility_name]
+        st.markdown(f"**{utility_name} utility**, valid for ${valid}$:")
+        st.latex(u_formula)
+        st.markdown("**The gamble**: outcome $x_i$ with probability $p_i$.")
+        st.latex(r"E[x] = \sum_i p_i x_i \qquad E[u(x)] = \sum_i p_i \, u(x_i)")
+        st.markdown(
+            "**Certainty equivalent**: the sure wealth that gives the same utility as the gamble. "
+            "**Risk premium**: how much expected value the investor gives up to avoid the risk."
+        )
+        st.latex(r"u(CE) = E[u(x)] \qquad \pi = E[x] - CE")
+        st.markdown(
+            "**Arrow-Pratt approximation**: a second-order Taylor expansion of $u$ around $E[x]$, "
+            "so it is accurate for small gambles and drifts off for large ones."
+        )
+        st.latex(r"\pi \approx \tfrac{1}{2} \, A(E[x]) \, \mathrm{Var}(x)")
+        st.latex(ara_formula)
 
 with tab_portfolio:
     st.subheader("Portfolio choice")
@@ -271,6 +318,11 @@ with tab_portfolio:
 
     # Two equally likely states with the chosen mean and volatility: R = 1 + μ ± σ (gross returns)
     returns = [1 + mu + sigma, 1 + mu - sigma]
+    if mu <= rf:
+        st.info(
+            "The risky asset has no risk premium (expected return ≤ risk-free rate), so a risk-averse investor "
+            "doesn't want it: α* is 0, or negative if short selling is allowed."
+        )
     probabilities = [0.5, 0.5]
     risk_free = 1 + rf
     st.caption(
@@ -279,13 +331,18 @@ with tab_portfolio:
     )
 
     try:
+        if returns[1] <= 0:
+            raise ValueError(
+                "with this volatility the bad state loses more than 100% of the investment, which isn't possible. "
+                "Lower the volatility or raise the expected return."
+            )
         best_alpha = optimal_alpha(wealth, returns, probabilities, risk_free, utility_function, param, bounds)
         mv_alpha = mean_variance_alpha(wealth, returns, probabilities, risk_free, utility_function, param)
 
         m1, m2, m3 = st.columns(3)
         m1.metric("Optimal share α*", f"{best_alpha:.3f}")
         m2.metric("Mean-variance approx.", f"{mv_alpha:.3f}")
-        m3.metric("Amount in risky asset α*·W₀", f"{best_alpha * wealth:.3f}")
+        m3.metric("Amount in risky asset α*·W₀", f"{best_alpha * wealth:,.2f}")
 
         plot_left, plot_right = st.columns(2)
         with plot_left:
@@ -306,6 +363,22 @@ with tab_portfolio:
         )
     except ValueError as e:
         st.error(f"These inputs aren't valid for {utility_name} utility: {e}")
+
+    with st.expander("Show the maths"):
+        st.markdown("**End-of-period wealth** with a share $\\alpha$ in the risky asset (gross returns):")
+        st.latex(r"W_1 = W_0 \left[ R_f + \alpha \, (R - R_f) \right]")
+        st.markdown("**The investor's problem** and its first-order condition:")
+        st.latex(r"\max_{\alpha} \; E\left[u(W_1)\right] \quad \Rightarrow \quad E\left[u'(W_1)\,(R - R_f)\right] = 0")
+        st.markdown(
+            "The app solves this numerically: a grid search over $\\alpha$, refined with "
+            "`scipy.optimize.minimize_scalar`. The **mean-variance approximation** comes from a "
+            "second-order expansion and uses only the mean and variance of $R$:"
+        )
+        st.latex(r"\alpha^* \approx \frac{E[R] - R_f}{R(W_0) \, \sigma^2}")
+        st.markdown(
+            "For CRRA, $R(W_0) = \\gamma$ for every $W_0$, so the *share* $\\alpha^*$ doesn't depend on wealth. "
+            "For CARA, $R(W_0) = aW_0$, so the *amount* $\\alpha^* W_0$ doesn't depend on wealth."
+        )
 
 with tab_compare:
     st.subheader("Compare risk aversion")
@@ -351,6 +424,15 @@ with tab_compare:
         "- **Quadratic:** both rise with wealth and explode near the bliss point, which is why it's seen as implausible."
     )
 
+    with st.expander("Show the maths"):
+        for column, name in zip(st.columns(3), ["CRRA", "CARA", "Quadratic"]):
+            u_formula, ara_formula, rra_formula, valid = FORMULAS[name]
+            with column:
+                st.markdown(f"**{name}**")
+                st.latex(u_formula)
+                st.latex(ara_formula)
+                st.latex(rra_formula)
+
     # What this means for portfolios, using the market from the Portfolio choice tab
     st.markdown("**What it means for portfolios**")
     st.write(
@@ -358,6 +440,8 @@ with tab_compare:
         "using the market from the *Portfolio choice* tab."
     )
     try:
+        if returns[1] <= 0:
+            raise ValueError("the market set in the Portfolio choice tab isn't valid (see the message there).")
         w_portfolio = np.linspace(w_low, w_high, 20)
         amount_curves = {}
         for name, (u, par, w) in compare.items():
